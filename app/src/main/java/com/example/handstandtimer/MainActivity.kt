@@ -34,6 +34,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.draw.scale
@@ -136,21 +137,6 @@ private fun HandstandScreen(vm: HandstandViewModel = viewModel()) {
             // Debug skeleton overlay, switched with the toggle in the top-right corner.
             if (showSkeleton) SkeletonOverlay(skeleton)
 
-            Row(
-                Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(12.dp)
-                    .background(Color(0x99000000), RoundedCornerShape(50))
-                    .padding(start = 12.dp, end = 4.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text("Skeleton", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Color.White)
-                Switch(
-                    checked = showSkeleton,
-                    onCheckedChange = { showSkeleton = it },
-                    modifier = Modifier.padding(start = 8.dp).scale(0.8f)
-                )
-            }
 
             // Live indicator: lit while the pose is detected in the current frame.
             // (Green border = a handstand is being counted; this dot shows the raw detection,
@@ -178,9 +164,30 @@ private fun HandstandScreen(vm: HandstandViewModel = viewModel()) {
         }
 
         // 2) Today's total
-        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
-            Text("Today in handstand", fontSize = 14.sp, color = Color.Gray)
-            Text(formatDuration(totalMs), fontSize = 40.sp, fontWeight = FontWeight.Bold, color = Color.White)
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column {
+                Text("Today in handstand", fontSize = 14.sp, fontWeight = FontWeight.Medium, color = Color.White)
+                Text(formatDuration(totalMs), fontSize = 40.sp, fontWeight = FontWeight.Bold, color = Color.White)
+            }
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("Skeleton", fontSize = 14.sp, fontWeight = FontWeight.Medium, color = Color.White)
+                Switch(
+                    checked = showSkeleton,
+                    onCheckedChange = { showSkeleton = it },
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = Color.White,
+                        checkedTrackColor = Color(0xFF4CAF50),
+                        checkedBorderColor = Color(0xFF4CAF50),
+                        uncheckedThumbColor = Color(0xFFBDBDBD),
+                        uncheckedTrackColor = Color(0xFF2A2A2A),
+                        uncheckedBorderColor = Color(0xFF666666),
+                    )
+                )
+            }
         }
 
         // 3) Intervals
