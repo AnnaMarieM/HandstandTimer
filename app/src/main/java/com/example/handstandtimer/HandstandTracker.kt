@@ -19,7 +19,11 @@ data class ActiveHandstand(val start: Long)
  *    (the interval then ends at the last frame where the pose was seen).
  *  - Intervals shorter than [MIN_DURATION_MS] are discarded.
  */
-class HandstandTracker(private val onFinished: (Interval) -> Unit) {
+class HandstandTracker(
+    private val onFinished: (Interval) -> Unit,
+    /** Called with true when a handstand is confirmed, false when it ends. */
+    private val onEvent: (entered: Boolean) -> Unit = {},
+) {
 
     private enum class State { IDLE, CANDIDATE, ACTIVE }
 
@@ -44,6 +48,7 @@ class HandstandTracker(private val onFinished: (Interval) -> Unit) {
                 if (timeMs - startMs >= START_CONFIRM_MS) {
                     state = State.ACTIVE
                     _active.value = ActiveHandstand(startMs)
+                    onEvent(true)
                 }
             } else if (timeMs - lastPositiveMs > CANDIDATE_GAP_MS) {
                 state = State.IDLE
@@ -52,7 +57,7 @@ class HandstandTracker(private val onFinished: (Interval) -> Unit) {
             State.ACTIVE -> if (isHandstand) {
                 lastPositiveMs = timeMs
             } else if (timeMs - lastPositiveMs >= END_GRACE_MS) {
-                finish()
+                finish(announce = true)
             }
         }
     }
@@ -60,21 +65,22 @@ class HandstandTracker(private val onFinished: (Interval) -> Unit) {
     /** Call when the camera stops (app paused) so a running handstand is not lost. */
     @Synchronized
     fun stop() {
-        if (state == State.ACTIVE) finish()
+        if (state == State.ACTIVE) finish(announce = false)
         state = State.IDLE
     }
 
-    private fun finish() {
+    private fun finish(announce: Boolean) {
         val interval = Interval(startMs, lastPositiveMs)
         state = State.IDLE
         _active.value = null
+        if (announce) onEvent(false)
         if (interval.durationMs >= MIN_DURATION_MS) onFinished(interval)
     }
 
     companion object {
         const val START_CONFIRM_MS = 600L
         const val CANDIDATE_GAP_MS = 400L
-        const val END_GRACE_MS = 1000L
+        const val END_GRACE_MS = 2000L
         const val MIN_DURATION_MS = 1500L
     }
 }

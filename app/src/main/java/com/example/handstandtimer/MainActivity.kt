@@ -14,6 +14,9 @@ import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -23,6 +26,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.MaterialTheme
@@ -96,6 +102,9 @@ private fun Root() {
 private fun HandstandScreen(vm: HandstandViewModel = viewModel()) {
     val intervals by vm.intervals.collectAsState()
     val active by vm.active.collectAsState()
+    val detecting by vm.detecting.collectAsState()
+    val skeleton by vm.skeleton.collectAsState()
+    var showSkeleton by remember { mutableStateOf(true) }
     val now by produceState(System.currentTimeMillis()) {
         while (true) {
             value = System.currentTimeMillis()
@@ -116,8 +125,36 @@ private fun HandstandScreen(vm: HandstandViewModel = viewModel()) {
                 .weight(1f)
                 .fillMaxWidth()
                 .border(BorderStroke(4.dp, borderColor))
+                .clickable { showSkeleton = !showSkeleton }
         ) {
             CameraPreview(onFrame = vm::onFrame, onStopped = vm::onCameraStopped)
+
+            // Debug skeleton overlay. Tap the camera to show/hide it.
+            if (showSkeleton) SkeletonOverlay(skeleton)
+
+            // Live indicator: lit while the pose is detected in the current frame.
+            // (Green border = a handstand is being counted; this dot shows the raw detection,
+            // so you can see when detection drops out mid-handstand.)
+            Row(
+                Modifier
+                    .align(Alignment.TopStart)
+                    .padding(12.dp)
+                    .background(Color(0x99000000), RoundedCornerShape(50))
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    Modifier
+                        .size(16.dp)
+                        .background(if (detecting) Color(0xFFFFC107) else Color(0xFF555555), CircleShape)
+                )
+                Text(
+                    if (detecting) "  DETECTING" else "  not detected",
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = if (detecting) Color(0xFFFFC107) else Color.Gray
+                )
+            }
         }
 
         // 2) Today's total
@@ -156,7 +193,36 @@ private fun IntervalRow(label: String, duration: String, color: Color) {
 }
 
 @Composable
-private fun CameraPreview(onFrame: (Long, Boolean) -> Unit, onStopped: () -> Unit) {
+private fun SkeletonOverlay(frame: SkeletonFrame?) {
+    if (frame == null) return
+    Canvas(Modifier.fillMaxSize()) {
+        // Same letterboxing as the FIT_CENTER camera preview.
+        val boxW: Float
+        val boxH: Float
+        if (size.width / size.height > frame.aspect) {
+            boxH = size.height; boxW = boxH * frame.aspect
+        } else {
+            boxW = size.width; boxH = boxW / frame.aspect
+        }
+        val left = (size.width - boxW) / 2f
+        val top = (size.height - boxH) / 2f
+        fun p(pt: SkeletonPoint) = Offset(left + pt.x * boxW, top + pt.y * boxH)
+
+        for (s in frame.skeletons) {
+            // Cyan = normal pass, magenta = extra 180-degree-rotated pass.
+            val color = if (s.fromFlippedPass) Color(0xFFFF4DD2) else Color(0xFF00E5FF)
+            for ((a, b) in SKELETON_BONES) {
+                val pa = s.landmarks[a] ?: continue
+                val pb = s.landmarks[b] ?: continue
+                drawLine(color, p(pa), p(pb), strokeWidth = 4.dp.toPx())
+            }
+            for (pt in s.landmarks.values) drawCircle(color, 5.dp.toPx(), p(pt))
+        }
+    }
+}
+
+@Composable
+private fun CameraPreview(onFrame: (Long, Boolean, SkeletonFrame) -> Unit, onStopped: () -> Unit) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val executor = remember { Executors.newSingleThreadExecutor() }
@@ -187,6 +253,7 @@ private fun CameraPreview(onFrame: (Long, Boolean) -> Unit, onStopped: () -> Uni
                     .also { it.setAnalyzer(executor, analyzer) }
                 val selector = if (provider.hasCamera(CameraSelector.DEFAULT_BACK_CAMERA))
                     CameraSelector.DEFAULT_BACK_CAMERA else CameraSelector.DEFAULT_FRONT_CAMERA
+                analyzer.mirrored = selector == CameraSelector.DEFAULT_FRONT_CAMERA
                 provider.unbindAll()
                 provider.bindToLifecycle(lifecycleOwner, selector, preview, analysis)
             }, ContextCompat.getMainExecutor(ctx))

@@ -25,8 +25,11 @@ import kotlin.math.hypot
  * of the frame rotated by 180 degrees (where a handstand looks upright).
  */
 class PoseAnalyzer(
-    private val onResult: (timeMs: Long, isHandstand: Boolean) -> Unit,
+    private val onResult: (timeMs: Long, isHandstand: Boolean, skeleton: SkeletonFrame) -> Unit,
 ) : ImageAnalysis.Analyzer {
+
+    /** Set when the front camera is used (its preview is mirrored, the analysis image is not). */
+    @Volatile var mirrored = false
 
     private enum class Posture { HANDSTAND, UPRIGHT, UNKNOWN }
 
@@ -48,20 +51,25 @@ class PoseAnalyzer(
             val media = image.image ?: return
             val rotation = image.imageInfo.rotationDegrees
 
-            val first = evaluate(process(InputImage.fromMediaImage(media, rotation)), flipped = false)
+            val sideways = rotation == 90 || rotation == 270
+            val w = if (sideways) image.height else image.width
+            val h = if (sideways) image.width else image.height
+            val skeletons = mutableListOf<Skeleton>()
+
+            val firstPose = process(InputImage.fromMediaImage(media, rotation))
+            skeletonOf(firstPose, w, h, flipped = false)?.let(skeletons::add)
+            val first = evaluate(firstPose, flipped = false)
             val result = when (first) {
                 Posture.HANDSTAND -> true
                 Posture.UPRIGHT -> false
                 Posture.UNKNOWN -> {
-                    val second = evaluate(
-                        process(InputImage.fromMediaImage(media, (rotation + 180) % 360)),
-                        flipped = true
-                    )
-                    second == Posture.HANDSTAND
+                    val secondPose = process(InputImage.fromMediaImage(media, (rotation + 180) % 360))
+                    skeletonOf(secondPose, w, h, flipped = true)?.let(skeletons::add)
+                    evaluate(secondPose, flipped = true) == Posture.HANDSTAND
                 }
             }
             Log.d(TAG, "first=$first -> handstand=$result")
-            onResult(System.currentTimeMillis(), result)
+            onResult(System.currentTimeMillis(), result, SkeletonFrame(w.toFloat() / h, skeletons))
         } catch (e: Exception) {
             Log.w(TAG, "analysis failed", e)
         } finally {
@@ -70,6 +78,20 @@ class PoseAnalyzer(
     }
 
     private fun process(input: InputImage): Pose = Tasks.await(detector.process(input))
+
+    /** Converts a pose to normalised coordinates in the original (un-rotated-by-us) frame. */
+    private fun skeletonOf(pose: Pose, w: Int, h: Int, flipped: Boolean): Skeleton? {
+        val points = HashMap<Int, SkeletonPoint>()
+        for (lm in pose.allPoseLandmarks) {
+            if (lm.inFrameLikelihood < MIN_LIKELIHOOD) continue
+            var x = lm.position.x / w
+            var y = lm.position.y / h
+            if (flipped) { x = 1f - x; y = 1f - y }
+            if (mirrored) x = 1f - x
+            points[lm.landmarkType] = SkeletonPoint(x, y)
+        }
+        return if (points.isEmpty()) null else Skeleton(points, flipped)
+    }
 
     /**
      * [flipped] = the pose came from the 180-degree rotated frame, so "down" in the
@@ -104,8 +126,8 @@ class PoseAnalyzer(
         val tiltRatio = abs(shoulder.x - hip.x) / torso           // 0 = perfectly vertical torso
         val handsBelowShoulders = if (wrist != null) (wrist.y - shoulder.y) / torso else null
 
-        Log.v(TAG, "flipped=$flipped hipsUp=%.2f anklesUp=%.2f tilt=%.2f hands=%s".format(
-            hipAboveShoulders, anklesAboveHips, tiltRatio, handsBelowShoulders))
+        Log.d(TAG, "flipped=$flipped hipsUp=%.2f anklesUp=%.2f tilt=%.2f hands=%s".format(
+            hipAboveShoulders, anklesAboveHips, tiltRatio, handsBelowShoulders?.let { "%.2f".format(it) }))
 
         val inverted = anklesAboveHips > MIN_ANKLES_ABOVE_HIPS &&
             hipAboveShoulders > MIN_HIPS_ABOVE_SHOULDERS &&
