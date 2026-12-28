@@ -33,7 +33,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.draw.scale
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -106,7 +109,7 @@ private fun HandstandScreen(vm: HandstandViewModel = viewModel()) {
     val active by vm.active.collectAsState()
     val detecting by vm.detecting.collectAsState()
     val skeleton by vm.skeleton.collectAsState()
-    var showSkeleton by remember { mutableStateOf(true) }
+    var showSkeleton by rememberSaveable { mutableStateOf(false) }
     val now by produceState(System.currentTimeMillis()) {
         while (true) {
             value = System.currentTimeMillis()
@@ -127,12 +130,27 @@ private fun HandstandScreen(vm: HandstandViewModel = viewModel()) {
                 .weight(1f)
                 .fillMaxWidth()
                 .border(BorderStroke(4.dp, borderColor))
-                .clickable { showSkeleton = !showSkeleton }
         ) {
             CameraPreview(onFrame = vm::onFrame, onStopped = vm::onCameraStopped)
 
-            // Debug skeleton overlay. Tap the camera to show/hide it.
+            // Debug skeleton overlay, switched with the toggle in the top-right corner.
             if (showSkeleton) SkeletonOverlay(skeleton)
+
+            Row(
+                Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(12.dp)
+                    .background(Color(0x99000000), RoundedCornerShape(50))
+                    .padding(start = 12.dp, end = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("Skeleton", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                Switch(
+                    checked = showSkeleton,
+                    onCheckedChange = { showSkeleton = it },
+                    modifier = Modifier.padding(start = 8.dp).scale(0.8f)
+                )
+            }
 
             // Live indicator: lit while the pose is detected in the current frame.
             // (Green border = a handstand is being counted; this dot shows the raw detection,
